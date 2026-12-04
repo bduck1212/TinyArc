@@ -1,0 +1,2078 @@
+import { Button, CheckBox, LineEdit, ProgressIndicator, VerticalBox, HorizontalBox, ListView, Palette } from "std-widgets.slint";
+
+export struct FolderItem {
+    path: string,
+    name: string,
+    depth: int,
+    has-children: bool,
+    expanded: bool,
+    selected: bool,
+    icon: image,
+}
+
+export struct FileRow {
+    name: string,
+    extension: string,
+    kind: string,
+    size: string,
+    compressed-size: string,
+    modified: string,
+    is-dir: bool,
+    is-parent: bool,
+    is-archive: bool,
+    icon: image,
+}
+
+export struct CompressTargetItem {
+    name: string,
+    path: string,
+    is-dir: bool,
+    is-archive: bool,
+    icon: image,
+}
+
+export struct StagedFileItem {
+    name: string,
+    kind: string,
+    size: string,
+    path: string,
+    is-dir: bool,
+    is-archive: bool,
+    icon: image,
+}
+
+component FolderIcon inherits Rectangle {
+    width: 14px;
+    height: 12px;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 6px;
+        height: 3px;
+        border-radius: 1px;
+        background: #eab308;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 2px;
+        width: 14px;
+        height: 10px;
+        border-radius: 2px;
+        background: #facc15;
+    }
+}
+
+component ArchiveIcon inherits Rectangle {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    background: #3f424a;
+    border-width: 1px;
+    border-color: #717680;
+
+    // 중앙 세로 지퍼 트랙
+    Rectangle {
+        x: 6px;
+        y: 1px;
+        width: 2px;
+        height: 10px;
+        background: #141518;
+    }
+
+    // 좌우 지그재그 지퍼 이빨
+    Rectangle {
+        x: 5px;
+        y: 2px;
+        width: 2px;
+        height: 1px;
+        background: #facc15;
+    }
+    Rectangle {
+        x: 7px;
+        y: 4px;
+        width: 2px;
+        height: 1px;
+        background: #facc15;
+    }
+    Rectangle {
+        x: 5px;
+        y: 6px;
+        width: 2px;
+        height: 1px;
+        background: #facc15;
+    }
+    Rectangle {
+        x: 7px;
+        y: 8px;
+        width: 2px;
+        height: 1px;
+        background: #facc15;
+    }
+
+    // 하단 지퍼 슬라이더
+    Rectangle {
+        x: 5px;
+        y: 10px;
+        width: 4px;
+        height: 3px;
+        border-radius: 1px;
+        background: #e2e8f0;
+    }
+}
+
+component ModalCloseButton inherits Rectangle {
+    callback clicked();
+    width: 28px;
+    height: 24px;
+    border-radius: 4px;
+    background: close-touch.pressed ? Palette.selection-background : (close-touch.has-hover ? Palette.background : transparent);
+
+    close-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: close-touch.pressed ? Palette.selection-foreground : Palette.alternate-foreground;
+        stroke-width: 1.5px;
+
+        MoveTo { x: 1.5; y: 1.5; }
+        LineTo { x: 8.5; y: 8.5; }
+        MoveTo { x: 8.5; y: 1.5; }
+        LineTo { x: 1.5; y: 8.5; }
+    }
+}
+
+component ColumnHeaderCell inherits Rectangle {
+    in property <string> title;
+    in property <TextHorizontalAlignment> text-align: left;
+    in property <int> sort-indicator: 0;
+    in-out property <length> column-width;
+    in property <length> min-column-width: 48px;
+
+    callback clicked();
+
+    width: root.column-width;
+    height: 100%;
+    background: header-touch.has-hover ? Palette.background : transparent;
+
+    header-touch := TouchArea {
+        clicked => { root.clicked(); }
+
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 10px;
+
+            Text {
+                text: root.sort-indicator == 1 ? root.title + " ▲" : (root.sort-indicator == -1 ? root.title + " ▼" : root.title);
+                color: Palette.alternate-foreground;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: root.text-align;
+                overflow: elide;
+            }
+        }
+    }
+
+    resize-area := TouchArea {
+        x: parent.width - 5px;
+        y: 0px;
+        width: 8px;
+        height: parent.height;
+        mouse-cursor: col-resize;
+        moved => {
+            if (self.pressed) {
+                root.column-width = max(root.min-column-width, root.column-width + (self.mouse-x - self.pressed-x));
+            }
+        }
+
+        Rectangle {
+            x: 4px;
+            y: 4px;
+            width: 1px;
+            height: parent.height - 8px;
+            background: resize-area.has-hover || resize-area.pressed ? Palette.selection-background : Palette.border;
+        }
+    }
+}
+
+component FileTextCell inherits Rectangle {
+    in property <string> value;
+    in property <brush> fg;
+    in property <length> cell-width;
+    in property <TextHorizontalAlignment> text-align: left;
+
+    width: root.cell-width;
+    height: 100%;
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 8px;
+
+        Text {
+            text: root.value;
+            font-size: 12px;
+            color: root.fg;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-alignment: root.text-align;
+        }
+    }
+}
+
+component CompressForm inherits Rectangle {
+    in property <[CompressTargetItem]> targets: [];
+    in-out property <int> selected-target: -1;
+    in property <int> format-index: 0;
+    in-out property <int> level-index: 2;
+    in-out property <int> split-index: 0;
+    in-out property <string> custom-split-mb: "";
+    in-out property <string> output-path: "";
+    in property <bool> is-busy: false;
+    in property <bool> is-drag-over: false;
+    in property <string> drag-over-text: "여기에 놓아서 목록에 추가";
+    in property <string> error-text: "";
+    in property <string> conflict-path: "";
+    in property <string> conflict-renamed-name: "";
+
+    callback add-files();
+    callback add-folder();
+    callback remove-selected();
+    callback clear-targets();
+    callback select-format(int);
+    callback edit-output(string);
+    callback pick-output();
+    callback start();
+    callback cancel();
+    callback conflict-overwrite();
+    callback conflict-rename();
+    callback conflict-cancel();
+
+    VerticalBox {
+        padding: 12px;
+        spacing: 10px;
+        width: 100%;
+        height: 100%;
+
+        HorizontalLayout {
+            spacing: 6px;
+
+            Button {
+                text: "파일 추가";
+                clicked => { root.add-files(); }
+            }
+
+            Button {
+                text: "폴더 추가";
+                clicked => { root.add-folder(); }
+            }
+
+            Button {
+                text: "선택 제거";
+                enabled: root.selected-target >= 0;
+                clicked => { root.remove-selected(); }
+            }
+
+            Button {
+                text: "비우기";
+                enabled: root.targets.length > 0;
+                clicked => { root.clear-targets(); }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: Palette.background;
+            border-width: root.is-drag-over ? 2px : 1px;
+            border-color: root.is-drag-over ? Palette.selection-background : Palette.border;
+            border-radius: 4px;
+            clip: true;
+
+            ListView {
+                width: 100%;
+                height: 100%;
+
+                for item[idx] in root.targets : Rectangle {
+                    height: 26px;
+                    background: idx == root.selected-target ? Palette.selection-background : (target-touch.has-hover ? Palette.alternate-background : transparent);
+                    property <brush> item-fg: idx == root.selected-target ? Palette.selection-foreground : Palette.foreground;
+
+                    target-touch := TouchArea {
+                        clicked => { root.selected-target = idx; }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 8px;
+
+                            if item.icon.width > 0 : Image {
+                                source: item.icon;
+                                width: 16px;
+                                height: 16px;
+                                image-fit: contain;
+                                y: (parent.height - self.height) / 2;
+                            }
+
+                            if item.icon.width == 0 && item.is-dir : FolderIcon {
+                                y: (parent.height - self.height) / 2;
+                            }
+
+                            if item.icon.width == 0 && !item.is-dir && item.is-archive : ArchiveIcon {
+                                y: (parent.height - self.height) / 2;
+                            }
+
+                            if item.icon.width == 0 && !item.is-dir && !item.is-archive : Text {
+                                text: "📄";
+                                width: 14px;
+                                font-size: 11px;
+                                color: item-fg;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.name;
+                                font-size: 12px;
+                                color: item-fg;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: item.path;
+                                font-size: 11px;
+                                color: item-fg;
+                                opacity: 0.65;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.targets.length == 0 : Text {
+                text: root.is-drag-over ? root.drag-over-text : "파일 또는 폴더를 추가하거나 여기에 드래그 앤 드롭하세요.";
+                color: Palette.foreground;
+                opacity: root.is-drag-over ? 1.0 : 0.65;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "형식";
+                color: Palette.foreground;
+                font-size: 12px;
+                width: 58px;
+                vertical-alignment: center;
+            }
+
+            Button {
+                text: "ZIP (.zip)";
+                primary: root.format-index == 0;
+                clicked => { root.select-format(0); }
+            }
+
+            Button {
+                text: "7Z (.7z)";
+                primary: root.format-index == 3;
+                clicked => { root.select-format(3); }
+            }
+
+            Button {
+                text: "TAR.GZ (.tar.gz)";
+                primary: root.format-index == 1;
+                clicked => { root.select-format(1); }
+            }
+
+            Button {
+                text: "TAR (.tar)";
+                primary: root.format-index == 2;
+                clicked => { root.select-format(2); }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "압축률";
+                color: Palette.foreground;
+                font-size: 12px;
+                width: 58px;
+                vertical-alignment: center;
+            }
+
+            Button {
+                text: "압축 안 함";
+                primary: root.level-index == 0;
+                enabled: root.format-index != 2;
+                clicked => { root.level-index = 0; }
+            }
+
+            Button {
+                text: "빠르게";
+                primary: root.level-index == 1;
+                enabled: root.format-index != 2;
+                clicked => { root.level-index = 1; }
+            }
+
+            Button {
+                text: "보통";
+                primary: root.level-index == 2;
+                enabled: root.format-index != 2;
+                clicked => { root.level-index = 2; }
+            }
+
+            Button {
+                text: "최대";
+                primary: root.level-index == 3;
+                enabled: root.format-index != 2;
+                clicked => { root.level-index = 3; }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+
+            Text {
+                text: "분할";
+                color: Palette.foreground;
+                font-size: 12px;
+                width: 58px;
+                vertical-alignment: center;
+            }
+
+            Button {
+                text: "분할 안 함";
+                primary: root.split-index == 0;
+                clicked => { root.split-index = 0; }
+            }
+
+            Button {
+                text: "10 MB";
+                primary: root.split-index == 1;
+                clicked => { root.split-index = 1; }
+            }
+
+            Button {
+                text: "100 MB";
+                primary: root.split-index == 2;
+                clicked => { root.split-index = 2; }
+            }
+
+            Button {
+                text: "700 MB";
+                primary: root.split-index == 3;
+                clicked => { root.split-index = 3; }
+            }
+
+            Button {
+                text: "4 GB";
+                primary: root.split-index == 4;
+                clicked => { root.split-index = 4; }
+            }
+
+            Button {
+                text: "직접 입력";
+                primary: root.split-index == 5;
+                clicked => { root.split-index = 5; }
+            }
+
+            LineEdit {
+                width: 64px;
+                height: 28px;
+                placeholder-text: "MB";
+                text <=> root.custom-split-mb;
+                enabled: root.split-index == 5;
+                font-size: 12px;
+            }
+
+            Text {
+                text: "MB";
+                color: Palette.foreground;
+                opacity: root.split-index == 5 ? 0.9 : 0.45;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "저장 위치";
+                color: Palette.foreground;
+                font-size: 12px;
+                width: 58px;
+                vertical-alignment: center;
+            }
+
+            LineEdit {
+                horizontal-stretch: 1;
+                height: 28px;
+                placeholder-text: "대상을 추가하면 저장 위치가 자동 지정됩니다.";
+                text <=> root.output-path;
+                font-size: 12px;
+                edited(value) => { root.edit-output(value); }
+            }
+
+            Button {
+                text: "찾아보기...";
+                clicked => { root.pick-output(); }
+            }
+        }
+
+        if root.error-text != "" : Text {
+            text: root.error-text;
+            color: #ef4444;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "총 " + root.targets.length + "개 항목";
+                color: Palette.foreground;
+                opacity: 0.8;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: "취소";
+                clicked => { root.cancel(); }
+            }
+
+            Button {
+                text: "압축 시작";
+                primary: true;
+                enabled: root.targets.length > 0 && !root.is-busy;
+                clicked => { root.start(); }
+            }
+        }
+    }
+
+    if root.conflict-path != "" : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000090;
+
+        TouchArea {}
+
+        Rectangle {
+            width: min(460px, parent.width - 36px);
+            height: 168px;
+            background: Palette.background;
+            border-width: 1px;
+            border-color: Palette.border;
+            border-radius: 8px;
+
+            VerticalBox {
+                padding: 16px;
+                spacing: 10px;
+
+                Text {
+                    text: "같은 이름의 압축 파일이 이미 존재합니다";
+                    color: Palette.foreground;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: root.conflict-path;
+                    color: Palette.foreground;
+                    opacity: 0.85;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    Button {
+                        text: "취소";
+                        clicked => { root.conflict-cancel(); }
+                    }
+
+                    Button {
+                        text: "덮어쓰기";
+                        clicked => { root.conflict-overwrite(); }
+                    }
+
+                    Button {
+                        text: root.conflict-renamed-name != "" ? "새 이름으로 압축 (" + root.conflict-renamed-name + ")" : "새 이름으로 압축";
+                        primary: true;
+                        clicked => { root.conflict-rename(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: root.window-title;
+    icon: @image-url("../assets/tinyarc.png");
+    preferred-width: 960px;
+    preferred-height: 580px;
+    min-width: 700px;
+    min-height: 420px;
+    default-font-family: "Malgun Gothic";
+
+    in property <string> window-title: "TinyArc";
+    in property <string> archive-path: "";
+    in property <string> archive-summary: "";
+    in property <string> status-text: "준비";
+    in property <bool> is-busy: false;
+    in property <bool> has-archive: false;
+    in-out property <bool> show-settings-dialog: false;
+    in-out property <bool> context-menu-registered: false;
+    in property <string> settings-message: "";
+    in property <bool> is-drag-over: false;
+    in property <string> drag-over-text: "여기에 놓아서 압축 파일 열기";
+    in property <float> progress: 0.0;
+    in property <bool> progress-indeterminate: false;
+    in property <[FolderItem]> folder-tree: [];
+    in property <int> sort-column: 0;
+    in property <bool> sort-ascending: true;
+    in property <[FileRow]> file-rows: [];
+    in-out property <int> selected-file-row: -1;
+    in-out property <bool> can-remove-selected: false;
+    in-out property <bool> show-drop-action-dialog: false;
+    in property <string> drop-action-summary: "";
+    in property <string> drop-target-folder-label: "/";
+    in property <bool> drop-can-open-archive: false;
+    in-out property <bool> drop-delete-originals: false;
+    in-out property <int> drop-level-index: 2;
+    in-out property <bool> show-add-dialog: false;
+    in property <string> add-target-folder-label: "/";
+    in property <[StagedFileItem]> add-targets: [];
+    in-out property <int> selected-add-target: -1;
+    in-out property <bool> add-delete-originals: false;
+    in-out property <int> add-level-index: 2;
+    in property <bool> archive-supports-compression-level: true;
+    in-out property <bool> show-compress-dialog: false;
+    in property <[CompressTargetItem]> compress-targets: [];
+    in-out property <int> selected-compress-target: -1;
+    in-out property <string> compress-output-path: "";
+    in property <int> compress-format-index: 0;
+    in-out property <int> compress-level-index: 2;
+    in-out property <int> compress-split-index: 0;
+    in-out property <string> compress-custom-split-mb: "";
+    in property <string> compress-error-text: "";
+    in property <string> compress-conflict-path: "";
+    in property <string> compress-conflict-renamed-name: "";
+
+    private property <length> sidebar-width: 240px;
+    private property <length> col-name-width: 220px;
+    private property <length> col-ext-width: 72px;
+    private property <length> col-kind-width: 60px;
+    private property <length> col-size-width: 92px;
+    private property <length> col-comp-width: 92px;
+    private property <length> col-mod-width: 132px;
+    private property <length> total-columns-width: root.col-name-width + root.col-ext-width + root.col-kind-width + root.col-size-width + root.col-comp-width + root.col-mod-width + 20px;
+
+    callback open-archive();
+    callback extract-archive();
+    callback add-files-to-archive();
+    callback close-add-dialog();
+    callback add-dialog-pick-files();
+    callback add-dialog-pick-folder();
+    callback add-dialog-remove-selected();
+    callback add-dialog-clear();
+    callback add-dialog-commit();
+    callback remove-selected-entry();
+    callback close-drop-action-dialog();
+    callback drop-action-open-archive();
+    callback drop-action-add-files();
+    callback open-settings-dialog();
+    callback close-settings-dialog();
+    callback set-context-menu-enabled(bool);
+    callback open-compress-dialog();
+    callback close-compress-dialog();
+    callback compress-add-files();
+    callback compress-add-folder();
+    callback compress-remove-selected();
+    callback compress-clear-targets();
+    callback compress-select-format(int);
+    callback compress-edit-output(string);
+    callback compress-pick-output();
+    callback compress-start();
+    callback compress-conflict-overwrite();
+    callback compress-conflict-rename();
+    callback compress-conflict-cancel();
+    callback select-folder(string);
+    callback toggle-folder(string);
+    callback sort-by-column(int);
+    callback open-file-row(int);
+    callback drag-file-row(int);
+    callback drag-folder-node(string);
+
+    VerticalBox {
+        padding: 10px;
+        spacing: 8px;
+
+        // 상단 툴바
+        HorizontalBox {
+            padding: 0px;
+            spacing: 8px;
+
+            Button {
+                text: "열기";
+                enabled: !root.is-busy && !root.show-compress-dialog && !root.show-settings-dialog && !root.show-drop-action-dialog && !root.show-add-dialog;
+                clicked => { root.open-archive(); }
+            }
+
+            Button {
+                text: "풀기";
+                enabled: root.has-archive && !root.is-busy && !root.show-compress-dialog && !root.show-settings-dialog && !root.show-drop-action-dialog && !root.show-add-dialog;
+                clicked => { root.extract-archive(); }
+            }
+
+            Button {
+                text: "압축";
+                enabled: !root.is-busy && !root.show-compress-dialog && !root.show-settings-dialog && !root.show-drop-action-dialog && !root.show-add-dialog;
+                clicked => { root.open-compress-dialog(); }
+            }
+
+            Button {
+                text: "파일 추가";
+                enabled: root.has-archive && !root.is-busy && !root.show-compress-dialog && !root.show-settings-dialog && !root.show-drop-action-dialog && !root.show-add-dialog;
+                clicked => { root.add-files-to-archive(); }
+            }
+
+            Button {
+                text: "파일 제거";
+                enabled: root.has-archive && root.can-remove-selected && !root.is-busy && !root.show-compress-dialog && !root.show-settings-dialog && !root.show-drop-action-dialog && !root.show-add-dialog;
+                clicked => { root.remove-selected-entry(); }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: "설정";
+                enabled: !root.is-busy && !root.show-compress-dialog && !root.show-settings-dialog && !root.show-drop-action-dialog && !root.show-add-dialog;
+                clicked => { root.open-settings-dialog(); }
+            }
+        }
+
+        // 메인 영역 (빈 상태 드롭 존 또는 좌/우 분할 탐색기)
+        Rectangle {
+            vertical-stretch: 1;
+
+            if !root.has-archive : Rectangle {
+                width: 100%;
+                height: 100%;
+                background: root.is-drag-over ? Palette.alternate-background : Palette.background;
+                border-width: root.is-drag-over ? 2px : 1px;
+                border-color: root.is-drag-over ? Palette.selection-background : Palette.border;
+                border-radius: 6px;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    padding: 24px;
+
+                    Text {
+                        text: root.is-drag-over ? root.drag-over-text : "압축 파일을 여기에 드래그 앤 드롭하세요";
+                        color: Palette.foreground;
+                        font-size: 15px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if !root.is-drag-over : Text {
+                        text: "또는 상단 [열기] 버튼으로 불러오거나 [파일 압축] / [폴더 압축]으로 새 아카이브를 만드세요.\n지원 형식: .zip, .7z, .tar, .tar.gz, .tgz";
+                        color: Palette.foreground;
+                        opacity: 0.65;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // 좌/우 분할 탐색기 영역
+            if root.has-archive : HorizontalLayout {
+                width: 100%;
+                height: 100%;
+                spacing: 0px;
+
+            // 좌측: 폴더 구조 트리
+            Rectangle {
+                width: root.sidebar-width;
+                background: Palette.background;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 26px;
+                        background: Palette.alternate-background;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+
+                            Text {
+                                text: "폴더 구조";
+                                color: Palette.alternate-foreground;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Palette.border;
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        ListView {
+                            width: 100%;
+                            height: 100%;
+
+                            for item in root.folder-tree : Rectangle {
+                                height: 26px;
+                                background: item.selected ? Palette.selection-background : (row-touch.has-hover ? Palette.alternate-background : transparent);
+                                property <bool> drag-started: false;
+
+                                HorizontalLayout {
+                                    padding-left: 6px + item.depth * 14px;
+                                    padding-right: 6px;
+                                    spacing: 4px;
+
+                                    Rectangle {
+                                        width: 18px;
+
+                                        if item.has-children : Text {
+                                            text: item.expanded ? "▾" : "▸";
+                                            font-size: 11px;
+                                            color: item.selected ? Palette.selection-foreground : Palette.foreground;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if item.has-children : TouchArea {
+                                            clicked => { root.toggle-folder(item.path); }
+                                        }
+                                    }
+
+                                    row-touch := TouchArea {
+                                        horizontal-stretch: 1;
+                                        clicked => { root.select-folder(item.path); }
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                                drag-started = false;
+                                            }
+                                        }
+                                        moved => {
+                                            if (self.pressed && !drag-started && item.depth > 0 && !root.is-busy && (abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y)) > 8px) {
+                                                drag-started = true;
+                                                root.drag-folder-node(item.path);
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            alignment: start;
+
+                                            if item.icon.width > 0 : Image {
+                                                source: item.icon;
+                                                width: 16px;
+                                                height: 16px;
+                                                image-fit: contain;
+                                                y: (parent.height - self.height) / 2;
+                                            }
+
+                                            if item.icon.width == 0 && item.depth == 0 : ArchiveIcon {
+                                                y: (parent.height - self.height) / 2;
+                                            }
+
+                                            if item.icon.width == 0 && item.depth > 0 : FolderIcon {
+                                                y: (parent.height - self.height) / 2;
+                                            }
+
+                                            Text {
+                                                text: item.name;
+                                                font-size: 12px;
+                                                color: item.selected ? Palette.selection-foreground : Palette.foreground;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 드래그 가능한 구분선
+            Rectangle {
+                width: 6px;
+                background: splitter-touch.has-hover || splitter-touch.pressed ? Palette.border : transparent;
+
+                splitter-touch := TouchArea {
+                    mouse-cursor: col-resize;
+                    moved => {
+                        if (self.pressed) {
+                            root.sidebar-width = max(150px, min(460px, root.sidebar-width + (self.mouse-x - self.pressed-x)));
+                        }
+                    }
+                }
+            }
+
+            // 우측: 선택한 폴더 내부 파일 목록
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Palette.background;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    // 컬럼 헤더 바
+                    Rectangle {
+                        height: 26px;
+                        background: Palette.alternate-background;
+                        clip: true;
+
+                        HorizontalLayout {
+                            x: file-list.content-x;
+                            width: max(root.total-columns-width, parent.width);
+                            height: 100%;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 0px;
+                            alignment: start;
+
+                            ColumnHeaderCell {
+                                title: "이름";
+                                min-column-width: 80px;
+                                sort-indicator: root.sort-column == 0 ? (root.sort-ascending ? 1 : -1) : 0;
+                                column-width <=> root.col-name-width;
+                                clicked => { root.sort-by-column(0); }
+                            }
+
+                            ColumnHeaderCell {
+                                title: "확장자";
+                                min-column-width: 44px;
+                                sort-indicator: root.sort-column == 1 ? (root.sort-ascending ? 1 : -1) : 0;
+                                column-width <=> root.col-ext-width;
+                                clicked => { root.sort-by-column(1); }
+                            }
+
+                            ColumnHeaderCell {
+                                title: "종류";
+                                min-column-width: 44px;
+                                sort-indicator: root.sort-column == 2 ? (root.sort-ascending ? 1 : -1) : 0;
+                                column-width <=> root.col-kind-width;
+                                clicked => { root.sort-by-column(2); }
+                            }
+
+                            ColumnHeaderCell {
+                                title: "원본 크기";
+                                text-align: right;
+                                min-column-width: 60px;
+                                sort-indicator: root.sort-column == 3 ? (root.sort-ascending ? 1 : -1) : 0;
+                                column-width <=> root.col-size-width;
+                                clicked => { root.sort-by-column(3); }
+                            }
+
+                            ColumnHeaderCell {
+                                title: "압축 크기";
+                                text-align: right;
+                                min-column-width: 60px;
+                                sort-indicator: root.sort-column == 4 ? (root.sort-ascending ? 1 : -1) : 0;
+                                column-width <=> root.col-comp-width;
+                                clicked => { root.sort-by-column(4); }
+                            }
+
+                            ColumnHeaderCell {
+                                title: "수정 날짜";
+                                min-column-width: 80px;
+                                sort-indicator: root.sort-column == 5 ? (root.sort-ascending ? 1 : -1) : 0;
+                                column-width <=> root.col-mod-width;
+                                clicked => { root.sort-by-column(5); }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Palette.border;
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        file-list := ListView {
+                            width: 100%;
+                            height: 100%;
+
+                            for row[idx] in root.file-rows : Rectangle {
+                                height: 26px;
+                                min-width: root.total-columns-width;
+                                background: idx == root.selected-file-row ? Palette.selection-background : (file-touch.has-hover ? Palette.alternate-background : transparent);
+                                property <brush> row-fg: idx == root.selected-file-row ? Palette.selection-foreground : Palette.foreground;
+                                property <bool> drag-started: false;
+
+                                file-touch := TouchArea {
+                                    clicked => {
+                                        root.selected-file-row = idx;
+                                        root.can-remove-selected = !row.is-parent;
+                                    }
+                                    double-clicked => {
+                                        root.selected-file-row = idx;
+                                        root.can-remove-selected = !row.is-parent;
+                                        root.open-file-row(idx);
+                                    }
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                            drag-started = false;
+                                        }
+                                    }
+                                    moved => {
+                                        if (self.pressed && !drag-started && !row.is-parent && !root.is-busy && (abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y)) > 8px) {
+                                            drag-started = true;
+                                            root.selected-file-row = idx;
+                                            root.can-remove-selected = !row.is-parent;
+                                            root.drag-file-row(idx);
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 0px;
+                                        alignment: start;
+
+                                        Rectangle {
+                                            width: root.col-name-width;
+                                            height: 100%;
+                                            clip: true;
+
+                                            HorizontalLayout {
+                                                padding-left: 4px;
+                                                padding-right: 8px;
+                                                spacing: 6px;
+
+                                                if !row.is-parent && row.icon.width > 0 : Image {
+                                                    source: row.icon;
+                                                    width: 16px;
+                                                    height: 16px;
+                                                    image-fit: contain;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+
+                                                if !row.is-parent && row.icon.width == 0 && row.is-dir : FolderIcon {
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+
+                                                if !row.is-parent && row.icon.width == 0 && !row.is-dir && row.is-archive : ArchiveIcon {
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+
+                                                if row.is-parent : Text {
+                                                    text: "↑";
+                                                    width: 16px;
+                                                    font-size: 12px;
+                                                    color: row-fg;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+
+                                                Text {
+                                                    text: row.name;
+                                                    font-size: 12px;
+                                                    color: row-fg;
+                                                    overflow: elide;
+                                                    vertical-alignment: center;
+                                                    horizontal-stretch: 1;
+                                                }
+                                            }
+                                        }
+
+                                        FileTextCell {
+                                            value: row.extension;
+                                            fg: row-fg;
+                                            cell-width: root.col-ext-width;
+                                        }
+
+                                        FileTextCell {
+                                            value: row.kind;
+                                            fg: row-fg;
+                                            cell-width: root.col-kind-width;
+                                        }
+
+                                        FileTextCell {
+                                            value: row.size;
+                                            fg: row-fg;
+                                            cell-width: root.col-size-width;
+                                            text-align: right;
+                                        }
+
+                                        FileTextCell {
+                                            value: row.compressed-size;
+                                            fg: row-fg;
+                                            cell-width: root.col-comp-width;
+                                            text-align: right;
+                                        }
+
+                                        FileTextCell {
+                                            value: row.modified;
+                                            fg: row-fg;
+                                            cell-width: root.col-mod-width;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+
+            if root.has-archive && root.is-drag-over && !root.show-compress-dialog && !root.show-settings-dialog && !root.show-drop-action-dialog && !root.show-add-dialog : Rectangle {
+                width: 100%;
+                height: 100%;
+                background: Palette.alternate-background;
+                opacity: 0.92;
+                border-width: 2px;
+                border-color: Palette.selection-background;
+                border-radius: 6px;
+
+                Text {
+                    text: root.drag-over-text;
+                    color: Palette.foreground;
+                    font-size: 15px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // 하단 상태바
+        HorizontalBox {
+            padding: 0px;
+            spacing: 12px;
+            height: 24px;
+
+            Text {
+                text: root.status-text;
+                color: Palette.foreground;
+                opacity: 0.85;
+                font-size: 12px;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+            if root.has-archive && !root.is-busy : Text {
+                text: root.archive-summary;
+                color: Palette.foreground;
+                opacity: 0.75;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            ProgressIndicator {
+                visible: root.is-busy;
+                width: 180px;
+                height: 14px;
+                progress: root.progress;
+                indeterminate: root.progress-indeterminate;
+            }
+        }
+    }
+
+    // 새 압축 만들기 모달
+    if root.show-compress-dialog : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000080;
+
+        TouchArea {}
+
+        Rectangle {
+            width: min(620px, parent.width - 40px);
+            height: min(540px, parent.height - 40px);
+            background: Palette.background;
+            border-width: 1px;
+            border-color: Palette.border;
+            border-radius: 8px;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                Rectangle {
+                    height: 36px;
+                    background: Palette.alternate-background;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "새 압축 만들기";
+                            color: Palette.alternate-foreground;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        ModalCloseButton {
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.close-compress-dialog(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.border;
+                }
+
+                CompressForm {
+                    vertical-stretch: 1;
+                    targets: root.compress-targets;
+                    selected-target <=> root.selected-compress-target;
+                    format-index: root.compress-format-index;
+                    level-index <=> root.compress-level-index;
+                    split-index <=> root.compress-split-index;
+                    custom-split-mb <=> root.compress-custom-split-mb;
+                    output-path <=> root.compress-output-path;
+                    is-busy: root.is-busy;
+                    is-drag-over: root.is-drag-over;
+                    drag-over-text: root.drag-over-text;
+                    error-text: root.compress-error-text;
+                    conflict-path: root.compress-conflict-path;
+                    conflict-renamed-name: root.compress-conflict-renamed-name;
+                    add-files => { root.compress-add-files(); }
+                    add-folder => { root.compress-add-folder(); }
+                    remove-selected => { root.compress-remove-selected(); }
+                    clear-targets => { root.compress-clear-targets(); }
+                    select-format(idx) => { root.compress-select-format(idx); }
+                    edit-output(val) => { root.compress-edit-output(val); }
+                    pick-output => { root.compress-pick-output(); }
+                    start => { root.compress-start(); }
+                    cancel => { root.close-compress-dialog(); }
+                    conflict-overwrite => { root.compress-conflict-overwrite(); }
+                    conflict-rename => { root.compress-conflict-rename(); }
+                    conflict-cancel => { root.compress-conflict-cancel(); }
+                }
+            }
+        }
+    }
+
+    // 설정 모달
+    if root.show-settings-dialog : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000080;
+
+        TouchArea {}
+
+        Rectangle {
+            width: min(460px, parent.width - 40px);
+            height: min(260px, parent.height - 40px);
+            background: Palette.background;
+            border-width: 1px;
+            border-color: Palette.border;
+            border-radius: 8px;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                Rectangle {
+                    height: 36px;
+                    background: Palette.alternate-background;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "설정";
+                            color: Palette.alternate-foreground;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        ModalCloseButton {
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.close-settings-dialog(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.border;
+                }
+
+                VerticalBox {
+                    padding: 14px;
+                    spacing: 10px;
+                    vertical-stretch: 1;
+
+                    Text {
+                        text: "Windows 탐색기 통합";
+                        color: Palette.foreground;
+                        font-size: 13px;
+                        font-weight: 600;
+                    }
+
+                    CheckBox {
+                        text: "우클릭 메뉴에 압축 풀기 표시 (.zip, .7z, .tar, .tar.gz, .tgz)";
+                        checked: root.context-menu-registered;
+                        toggled => { root.set-context-menu-enabled(self.checked); }
+                    }
+
+                    Text {
+                        text: "표시 항목: 압축 파일 (미리보기, 폴더에 압축 풀기, 여기에 압축 풀기, TinyArc로 열기) · 일반 파일/폴더 (빠른 ZIP 압축, 압축 설정 열기)";
+                        color: Palette.foreground;
+                        opacity: 0.7;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+
+                    if root.settings-message != "" : Text {
+                        text: root.settings-message;
+                        color: Palette.foreground;
+                        opacity: 0.85;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+
+                        Button {
+                            text: "닫기";
+                            clicked => { root.close-settings-dialog(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 드래그 앤 드롭 작업 선택 모달
+    if root.show-drop-action-dialog : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000080;
+
+        TouchArea {}
+
+        Rectangle {
+            width: min(480px, parent.width - 40px);
+            height: min(340px, parent.height - 40px);
+            background: Palette.background;
+            border-width: 1px;
+            border-color: Palette.border;
+            border-radius: 8px;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                Rectangle {
+                    height: 36px;
+                    background: Palette.alternate-background;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "작업 선택";
+                            color: Palette.alternate-foreground;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        ModalCloseButton {
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.close-drop-action-dialog(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.border;
+                }
+
+                VerticalBox {
+                    padding: 14px;
+                    spacing: 10px;
+                    vertical-stretch: 1;
+
+                    Text {
+                        text: root.drop-action-summary;
+                        color: Palette.foreground;
+                        font-size: 13px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: "추가 위치: " + root.drop-target-folder-label;
+                        color: Palette.foreground;
+                        opacity: 0.75;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+
+                    if root.drop-can-open-archive : Button {
+                        text: "압축파일 열기";
+                        clicked => { root.drop-action-open-archive(); }
+                    }
+
+                    Rectangle {
+                        background: Palette.alternate-background;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        border-radius: 4px;
+
+                        VerticalBox {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                Text {
+                                    text: "압축률";
+                                    color: Palette.foreground;
+                                    font-size: 12px;
+                                    width: 46px;
+                                    vertical-alignment: center;
+                                }
+
+                                Button {
+                                    text: "압축 안 함";
+                                    primary: root.drop-level-index == 0;
+                                    enabled: root.archive-supports-compression-level;
+                                    clicked => { root.drop-level-index = 0; }
+                                }
+
+                                Button {
+                                    text: "빠르게";
+                                    primary: root.drop-level-index == 1;
+                                    enabled: root.archive-supports-compression-level;
+                                    clicked => { root.drop-level-index = 1; }
+                                }
+
+                                Button {
+                                    text: "보통";
+                                    primary: root.drop-level-index == 2;
+                                    enabled: root.archive-supports-compression-level;
+                                    clicked => { root.drop-level-index = 2; }
+                                }
+
+                                Button {
+                                    text: "최대";
+                                    primary: root.drop-level-index == 3;
+                                    enabled: root.archive-supports-compression-level;
+                                    clicked => { root.drop-level-index = 3; }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            CheckBox {
+                                text: "추가 후 원본 파일 삭제";
+                                checked <=> root.drop-delete-originals;
+                            }
+
+                            Button {
+                                text: "파일 추가";
+                                primary: true;
+                                clicked => { root.drop-action-add-files(); }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+
+                        Button {
+                            text: "취소";
+                            clicked => { root.close-drop-action-dialog(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 파일 추가 전용 모달 (분산된 파일/폴더를 모아서 일괄 추가)
+    if root.show-add-dialog : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000080;
+
+        TouchArea {}
+
+        Rectangle {
+            width: min(680px, parent.width - 40px);
+            height: min(500px, parent.height - 40px);
+            background: Palette.background;
+            border-width: 1px;
+            border-color: Palette.border;
+            border-radius: 8px;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                Rectangle {
+                    height: 36px;
+                    background: Palette.alternate-background;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "파일 추가";
+                            color: Palette.alternate-foreground;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: "추가 위치: " + root.add-target-folder-label;
+                            color: Palette.alternate-foreground;
+                            opacity: 0.7;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+
+                        ModalCloseButton {
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.close-add-dialog(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.border;
+                }
+
+                VerticalBox {
+                    padding: 12px;
+                    spacing: 10px;
+                    vertical-stretch: 1;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        Button {
+                            text: "파일 추가";
+                            clicked => { root.add-dialog-pick-files(); }
+                        }
+
+                        Button {
+                            text: "폴더 추가";
+                            clicked => { root.add-dialog-pick-folder(); }
+                        }
+
+                        Button {
+                            text: "선택 제거";
+                            enabled: root.selected-add-target >= 0;
+                            clicked => { root.add-dialog-remove-selected(); }
+                        }
+
+                        Button {
+                            text: "비우기";
+                            enabled: root.add-targets.length > 0;
+                            clicked => { root.add-dialog-clear(); }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Palette.background;
+                        border-width: root.is-drag-over ? 2px : 1px;
+                        border-color: root.is-drag-over ? Palette.selection-background : Palette.border;
+                        border-radius: 4px;
+                        clip: true;
+
+                        VerticalLayout {
+                            spacing: 0px;
+
+                            Rectangle {
+                                height: 24px;
+                                background: Palette.alternate-background;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+
+                                    Text {
+                                        text: "이름";
+                                        color: Palette.alternate-foreground;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        width: 190px;
+                                    }
+
+                                    Text {
+                                        text: "종류";
+                                        color: Palette.alternate-foreground;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        width: 52px;
+                                    }
+
+                                    Text {
+                                        text: "크기";
+                                        color: Palette.alternate-foreground;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        width: 82px;
+                                    }
+
+                                    Text {
+                                        text: "경로";
+                                        color: Palette.alternate-foreground;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Palette.border;
+                            }
+
+                            Rectangle {
+                                vertical-stretch: 1;
+
+                                ListView {
+                                    width: 100%;
+                                    height: 100%;
+
+                                    for item[idx] in root.add-targets : Rectangle {
+                                        height: 26px;
+                                        background: idx == root.selected-add-target ? Palette.selection-background : (add-touch.has-hover ? Palette.alternate-background : transparent);
+                                        property <brush> item-fg: idx == root.selected-add-target ? Palette.selection-foreground : Palette.foreground;
+
+                                        add-touch := TouchArea {
+                                            clicked => { root.selected-add-target = idx; }
+
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                spacing: 8px;
+
+                                                Rectangle {
+                                                    width: 190px;
+                                                    height: 100%;
+                                                    clip: true;
+
+                                                    HorizontalLayout {
+                                                        spacing: 6px;
+                                                        alignment: start;
+
+                                                        if item.icon.width > 0 : Image {
+                                                            source: item.icon;
+                                                            width: 16px;
+                                                            height: 16px;
+                                                            image-fit: contain;
+                                                            y: (parent.height - self.height) / 2;
+                                                        }
+
+                                                        if item.icon.width == 0 && item.is-dir : FolderIcon {
+                                                            y: (parent.height - self.height) / 2;
+                                                        }
+
+                                                        if item.icon.width == 0 && !item.is-dir && item.is-archive : ArchiveIcon {
+                                                            y: (parent.height - self.height) / 2;
+                                                        }
+
+                                                        if item.icon.width == 0 && !item.is-dir && !item.is-archive : Text {
+                                                            text: "📄";
+                                                            width: 14px;
+                                                            font-size: 11px;
+                                                            color: item-fg;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                        }
+
+                                                        Text {
+                                                            text: item.name;
+                                                            font-size: 12px;
+                                                            color: item-fg;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                            horizontal-stretch: 1;
+                                                        }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    text: item.kind;
+                                                    font-size: 12px;
+                                                    color: item-fg;
+                                                    vertical-alignment: center;
+                                                    width: 52px;
+                                                }
+
+                                                Text {
+                                                    text: item.size;
+                                                    font-size: 12px;
+                                                    color: item-fg;
+                                                    vertical-alignment: center;
+                                                    horizontal-alignment: right;
+                                                    width: 82px;
+                                                }
+
+                                                Text {
+                                                    text: item.path;
+                                                    font-size: 11px;
+                                                    color: item-fg;
+                                                    opacity: 0.75;
+                                                    vertical-alignment: center;
+                                                    overflow: elide;
+                                                    horizontal-stretch: 1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.add-targets.length == 0 : Text {
+                                    text: root.is-drag-over ? root.drag-over-text : "파일 또는 폴더를 추가하거나 여기에 드래그 앤 드롭하세요.";
+                                    color: Palette.foreground;
+                                    opacity: root.is-drag-over ? 1.0 : 0.65;
+                                    font-size: 12px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: "압축률";
+                            color: Palette.foreground;
+                            font-size: 12px;
+                            width: 46px;
+                            vertical-alignment: center;
+                        }
+
+                        Button {
+                            text: "압축 안 함";
+                            primary: root.add-level-index == 0;
+                            enabled: root.archive-supports-compression-level;
+                            clicked => { root.add-level-index = 0; }
+                        }
+
+                        Button {
+                            text: "빠르게";
+                            primary: root.add-level-index == 1;
+                            enabled: root.archive-supports-compression-level;
+                            clicked => { root.add-level-index = 1; }
+                        }
+
+                        Button {
+                            text: "보통";
+                            primary: root.add-level-index == 2;
+                            enabled: root.archive-supports-compression-level;
+                            clicked => { root.add-level-index = 2; }
+                        }
+
+                        Button {
+                            text: "최대";
+                            primary: root.add-level-index == 3;
+                            enabled: root.archive-supports-compression-level;
+                            clicked => { root.add-level-index = 3; }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        CheckBox {
+                            text: "추가 후 원본 파일 삭제";
+                            checked <=> root.add-delete-originals;
+                        }
+
+                        Text {
+                            text: "총 " + root.add-targets.length + "개 항목";
+                            color: Palette.foreground;
+                            opacity: 0.75;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        Button {
+                            text: "취소";
+                            clicked => { root.close-add-dialog(); }
+                        }
+
+                        Button {
+                            text: "추가";
+                            primary: true;
+                            enabled: root.add-targets.length > 0 && !root.is-busy;
+                            clicked => { root.add-dialog-commit(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CompressDialogWindow inherits Window {
+    title: "TinyArc - 새 압축 만들기";
+    icon: @image-url("../assets/tinyarc.png");
+    preferred-width: 620px;
+    preferred-height: 520px;
+    min-width: 540px;
+    min-height: 440px;
+    default-font-family: "Malgun Gothic";
+
+    in property <[CompressTargetItem]> targets: [];
+    in-out property <int> selected-target: -1;
+    in property <int> format-index: 0;
+    in-out property <int> level-index: 2;
+    in-out property <int> split-index: 0;
+    in-out property <string> custom-split-mb: "";
+    in-out property <string> output-path: "";
+    in property <bool> is-busy: false;
+    in property <bool> is-drag-over: false;
+    in property <string> drag-over-text: "여기에 놓아서 목록에 추가";
+    in property <string> error-text: "";
+    in property <string> conflict-path: "";
+    in property <string> conflict-renamed-name: "";
+
+    callback add-files();
+    callback add-folder();
+    callback remove-selected();
+    callback clear-targets();
+    callback select-format(int);
+    callback edit-output(string);
+    callback pick-output();
+    callback start();
+    callback cancel();
+    callback conflict-overwrite();
+    callback conflict-rename();
+    callback conflict-cancel();
+
+    CompressForm {
+        width: 100%;
+        height: 100%;
+        targets: root.targets;
+        selected-target <=> root.selected-target;
+        format-index: root.format-index;
+        level-index <=> root.level-index;
+        split-index <=> root.split-index;
+        custom-split-mb <=> root.custom-split-mb;
+        output-path <=> root.output-path;
+        is-busy: root.is-busy;
+        is-drag-over: root.is-drag-over;
+        drag-over-text: root.drag-over-text;
+        error-text: root.error-text;
+        conflict-path: root.conflict-path;
+        conflict-renamed-name: root.conflict-renamed-name;
+        add-files => { root.add-files(); }
+        add-folder => { root.add-folder(); }
+        remove-selected => { root.remove-selected(); }
+        clear-targets => { root.clear-targets(); }
+        select-format(idx) => { root.select-format(idx); }
+        edit-output(val) => { root.edit-output(val); }
+        pick-output => { root.pick-output(); }
+        start => { root.start(); }
+        cancel => { root.cancel(); }
+        conflict-overwrite => { root.conflict-overwrite(); }
+        conflict-rename => { root.conflict-rename(); }
+        conflict-cancel => { root.conflict-cancel(); }
+    }
+}
+
+export component ProgressWindow inherits Window {
+    in property <string> window-title: "TinyArc";
+    title: root.window-title;
+    icon: @image-url("../assets/tinyarc.png");
+    preferred-width: 460px;
+    preferred-height: 164px;
+    min-width: 380px;
+    min-height: 146px;
+    default-font-family: "Malgun Gothic";
+
+    in property <string> headline: "작업 중...";
+    in property <string> detail-text: "";
+    in property <string> percent-text: "";
+    in property <float> progress: 0.0;
+    in property <bool> indeterminate: true;
+    in property <bool> is-done: false;
+    in property <bool> has-error: false;
+
+    callback close-requested();
+
+    VerticalBox {
+        padding: 14px;
+        spacing: 10px;
+
+        Text {
+            text: root.headline;
+            font-size: 13px;
+            font-weight: 600;
+            color: Palette.foreground;
+            overflow: elide;
+        }
+
+        if !root.has-error : HorizontalLayout {
+            spacing: 8px;
+
+            ProgressIndicator {
+                height: 14px;
+                horizontal-stretch: 1;
+                progress: root.progress;
+                indeterminate: root.indeterminate;
+                y: (parent.height - self.height) / 2;
+            }
+
+            if root.percent-text != "" : Text {
+                text: root.percent-text;
+                font-size: 12px;
+                color: Palette.foreground;
+                opacity: 0.85;
+                width: 40px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.detail-text;
+            font-size: 12px;
+            color: Palette.foreground;
+            opacity: 0.85;
+            overflow: elide;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+
+        if root.has-error || root.is-done : HorizontalLayout {
+            alignment: end;
+
+            Button {
+                text: "닫기";
+                primary: root.is-done;
+                clicked => { root.close-requested(); }
+            }
+        }
+    }
+}
